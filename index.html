@@ -1,0 +1,1741 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AR HOLO·SPACE — Sistema de Realidad Aumentada</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap');
+
+  :root {
+    --cyan: #00f5ff;
+    --cyan-dim: #00b8c4;
+    --cyan-glow: rgba(0,245,255,0.15);
+    --green: #00ff88;
+    --magenta: #ff00aa;
+    --amber: #ffaa00;
+    --dark: #020b14;
+    --panel-bg: rgba(0,20,35,0.85);
+    --border: rgba(0,245,255,0.3);
+    --border-bright: rgba(0,245,255,0.7);
+  }
+
+  * { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    font-family: 'Share Tech Mono', monospace;
+    background: var(--dark);
+    color: var(--cyan);
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+
+  #camera-feed {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    z-index: 0;
+    opacity: 0.75;
+  }
+
+  #camera-placeholder {
+    position: fixed;
+    inset: 0;
+    background: linear-gradient(135deg, #020b14 0%, #041a2e 50%, #020b14 100%);
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .cam-icon { font-size: 64px; opacity: 0.3; }
+  .cam-text { font-family: 'Orbitron', monospace; font-size: 14px; opacity: 0.5; letter-spacing: 4px; }
+
+  /* Scanline overlay */
+  #scanlines {
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,245,255,0.018) 2px,
+      rgba(0,245,255,0.018) 4px
+    );
+  }
+
+  /* Corner HUD decorations */
+  .hud-corner {
+    position: fixed;
+    width: 60px;
+    height: 60px;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .hud-corner svg { width:100%; height:100%; }
+  .hud-corner.tl { top:16px; left:16px; }
+  .hud-corner.tr { top:16px; right:16px; transform: scaleX(-1); }
+  .hud-corner.bl { bottom:16px; left:16px; transform: scaleY(-1); }
+  .hud-corner.br { bottom:16px; right:16px; transform: scale(-1); }
+
+  /* Top HUD bar */
+  #hud-top {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 50px;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 80px;
+    background: linear-gradient(to bottom, rgba(0,245,255,0.07), transparent);
+    border-bottom: 1px solid var(--border);
+    pointer-events: none;
+  }
+  .hud-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 6px;
+    color: var(--cyan);
+    text-shadow: 0 0 20px var(--cyan);
+  }
+  .hud-status {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--green);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .status-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--green);
+    animation: pulse 1.5s ease-in-out infinite;
+    box-shadow: 0 0 8px var(--green);
+  }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  /* Bottom toolbar */
+  #toolbar {
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    background: rgba(0,15,25,0.9);
+    border: 1px solid var(--border-bright);
+    border-radius: 40px;
+    padding: 10px 20px;
+    backdrop-filter: blur(10px);
+    box-shadow: 0 0 30px rgba(0,245,255,0.15), inset 0 0 20px rgba(0,245,255,0.05);
+  }
+
+  .tool-btn {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: rgba(0,245,255,0.05);
+    color: var(--cyan);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+    transition: all 0.2s;
+    position: relative;
+    font-family: 'Share Tech Mono', monospace;
+  }
+  .tool-btn:hover {
+    background: rgba(0,245,255,0.15);
+    border-color: var(--cyan);
+    box-shadow: 0 0 15px rgba(0,245,255,0.4);
+    transform: translateY(-2px);
+  }
+  .tool-btn.active {
+    background: rgba(0,245,255,0.2);
+    border-color: var(--cyan);
+    box-shadow: 0 0 20px rgba(0,245,255,0.5);
+    color: #fff;
+  }
+  .tool-btn .tip {
+    position: absolute;
+    bottom: 54px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(0,15,25,0.95);
+    border: 1px solid var(--border);
+    color: var(--cyan);
+    font-size: 10px;
+    letter-spacing: 1px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    white-space: nowrap;
+    opacity: 0;
+    transition: opacity 0.2s;
+    pointer-events: none;
+  }
+  .tool-btn:hover .tip { opacity: 1; }
+  .tool-divider { width: 1px; height: 30px; background: var(--border); }
+
+  /* Camera button special */
+  #btn-camera {
+    width: 56px; height: 56px;
+    background: rgba(0,245,255,0.1);
+    border: 2px solid var(--cyan);
+    box-shadow: 0 0 25px rgba(0,245,255,0.3);
+    font-size: 22px;
+  }
+  #btn-camera.active {
+    background: rgba(0,245,255,0.25);
+    box-shadow: 0 0 40px rgba(0,245,255,0.6);
+    animation: camPulse 2s ease-in-out infinite;
+  }
+  @keyframes camPulse {
+    0%,100%{ box-shadow: 0 0 25px rgba(0,245,255,0.4); }
+    50%{ box-shadow: 0 0 45px rgba(0,245,255,0.8); }
+  }
+
+  /* Floating Windows */
+  .holo-window {
+    position: fixed;
+    z-index: 15;
+    min-width: 320px;
+    min-height: 240px;
+    background: var(--panel-bg);
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    backdrop-filter: blur(16px);
+    box-shadow: 0 0 40px rgba(0,245,255,0.2), inset 0 0 40px rgba(0,245,255,0.03);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: box-shadow 0.2s;
+  }
+  .holo-window:hover {
+    box-shadow: 0 0 60px rgba(0,245,255,0.35), inset 0 0 40px rgba(0,245,255,0.05);
+  }
+  .holo-window.focused {
+    border-color: var(--cyan);
+    z-index: 16;
+  }
+
+  /* Window title bar */
+  .win-titlebar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    background: rgba(0,245,255,0.07);
+    border-bottom: 1px solid var(--border);
+    cursor: move;
+    flex-shrink: 0;
+  }
+  .win-icon { font-size: 14px; }
+  .win-title {
+    flex: 1;
+    font-family: 'Orbitron', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--cyan);
+    text-shadow: 0 0 10px var(--cyan);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .win-controls {
+    display: flex; gap: 6px;
+  }
+  .wc-btn {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    border: 1px solid currentColor;
+    background: transparent;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px;
+    transition: all 0.15s;
+    color: var(--cyan);
+  }
+  .wc-btn:hover { background: rgba(0,245,255,0.2); }
+  .wc-btn.close { color: var(--magenta); border-color: var(--magenta); }
+  .wc-btn.close:hover { background: rgba(255,0,170,0.2); }
+
+  /* Window content */
+  .win-content {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+  }
+  .win-content img,
+  .win-content video,
+  .win-content iframe {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    display: block;
+    border: none;
+    background: #000;
+  }
+  .win-content canvas {
+    width: 100% !important;
+    height: 100% !important;
+    display: block;
+  }
+
+  /* Control bar below content */
+  .win-controls-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: rgba(0,0,0,0.4);
+    border-top: 1px solid var(--border);
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .ctrl-label {
+    font-size: 9px;
+    letter-spacing: 1px;
+    color: var(--cyan-dim);
+    white-space: nowrap;
+  }
+  .ctrl-slider {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 3px;
+    border-radius: 2px;
+    background: rgba(0,245,255,0.2);
+    outline: none;
+    cursor: pointer;
+    width: 80px;
+  }
+  .ctrl-slider::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--cyan);
+    box-shadow: 0 0 6px var(--cyan);
+    cursor: pointer;
+  }
+  .ctrl-slider::-moz-range-thumb {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--cyan);
+    border: none;
+    cursor: pointer;
+  }
+  .ctrl-btn {
+    font-size: 11px;
+    padding: 2px 8px;
+    border: 1px solid var(--border);
+    background: rgba(0,245,255,0.05);
+    color: var(--cyan);
+    cursor: pointer;
+    border-radius: 3px;
+    font-family: 'Share Tech Mono', monospace;
+    letter-spacing: 1px;
+    transition: all 0.15s;
+  }
+  .ctrl-btn:hover { background: rgba(0,245,255,0.15); border-color: var(--cyan); }
+
+  /* Resize handle */
+  .win-resize {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 20px;
+    height: 20px;
+    cursor: se-resize;
+    z-index: 20;
+    display: flex;
+    align-items: flex-end;
+    justify-content: flex-end;
+    padding: 4px;
+    color: var(--cyan-dim);
+    font-size: 12px;
+  }
+
+  /* Spawn menu */
+  #spawn-menu {
+    position: fixed;
+    z-index: 30;
+    background: rgba(0,10,20,0.97);
+    border: 1px solid var(--border-bright);
+    border-radius: 8px;
+    padding: 8px;
+    display: none;
+    min-width: 200px;
+    backdrop-filter: blur(20px);
+    box-shadow: 0 0 40px rgba(0,245,255,0.2);
+  }
+  #spawn-menu.visible { display: block; }
+  .spawn-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    cursor: pointer;
+    border-radius: 5px;
+    transition: all 0.15s;
+    font-size: 12px;
+    letter-spacing: 1px;
+    color: var(--cyan);
+  }
+  .spawn-item:hover {
+    background: rgba(0,245,255,0.1);
+    color: #fff;
+    box-shadow: inset 0 0 10px rgba(0,245,255,0.1);
+  }
+  .spawn-item-icon { font-size: 18px; }
+  .spawn-item-label { flex: 1; }
+  .spawn-item-ext {
+    font-size: 9px;
+    color: var(--cyan-dim);
+    letter-spacing: 2px;
+  }
+  .spawn-divider {
+    height: 1px;
+    background: var(--border);
+    margin: 4px 0;
+  }
+  .spawn-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--cyan-dim);
+    padding: 6px 14px 2px;
+  }
+
+  /* File input hidden */
+  .file-input { display: none; }
+
+  /* Tracking grid overlay */
+  #ar-grid {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    opacity: 0.07;
+    background-image:
+      linear-gradient(var(--cyan) 1px, transparent 1px),
+      linear-gradient(90deg, var(--cyan) 1px, transparent 1px);
+    background-size: 60px 60px;
+  }
+
+  /* AR tracking points */
+  .ar-point {
+    position: fixed;
+    width: 8px; height: 8px;
+    border: 1px solid var(--cyan);
+    border-radius: 50%;
+    z-index: 3;
+    pointer-events: none;
+    animation: arFloat 3s ease-in-out infinite;
+  }
+  .ar-point::after {
+    content: '';
+    position: absolute;
+    inset: -4px;
+    border: 1px solid rgba(0,245,255,0.3);
+    border-radius: 50%;
+    animation: arPing 2s ease-out infinite;
+  }
+  @keyframes arFloat {
+    0%,100%{ transform: translate(0,0); }
+    50%{ transform: translate(2px,-3px); }
+  }
+  @keyframes arPing {
+    0%{ transform: scale(1); opacity: 0.6; }
+    100%{ transform: scale(2.5); opacity: 0; }
+  }
+
+  /* Loading screen */
+  #loader {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    background: var(--dark);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 20px;
+    transition: opacity 0.8s;
+  }
+  #loader.hidden { opacity: 0; pointer-events: none; }
+  .loader-ring {
+    width: 100px; height: 100px;
+    border: 2px solid transparent;
+    border-top-color: var(--cyan);
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    box-shadow: 0 0 20px rgba(0,245,255,0.3);
+  }
+  .loader-ring2 {
+    position: absolute;
+    width: 80px; height: 80px;
+    border: 1px solid transparent;
+    border-bottom-color: var(--green);
+    border-radius: 50%;
+    animation: spin 1.5s linear infinite reverse;
+  }
+  @keyframes spin { to{ transform: rotate(360deg); } }
+  .loader-text {
+    font-family: 'Orbitron', monospace;
+    font-size: 12px;
+    letter-spacing: 6px;
+    color: var(--cyan);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+  .loader-sub {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--cyan-dim);
+    max-width: 240px;
+    text-align: center;
+  }
+
+  /* STL Viewer overlay controls */
+  .stl-controls {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .stl-ctrl-btn {
+    width: 28px; height: 28px;
+    border: 1px solid var(--border);
+    background: rgba(0,20,35,0.85);
+    color: var(--cyan);
+    cursor: pointer;
+    border-radius: 4px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px;
+    transition: all 0.15s;
+  }
+  .stl-ctrl-btn:hover { background: rgba(0,245,255,0.15); border-color: var(--cyan); }
+
+  /* Notification toast */
+  #toast-container {
+    position: fixed;
+    top: 70px;
+    right: 20px;
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .toast {
+    background: rgba(0,15,25,0.95);
+    border: 1px solid var(--cyan-dim);
+    border-left: 3px solid var(--cyan);
+    color: var(--cyan);
+    font-size: 11px;
+    letter-spacing: 1px;
+    padding: 8px 14px;
+    border-radius: 4px;
+    animation: toastIn 0.3s ease, toastOut 0.3s ease 2.7s forwards;
+    max-width: 280px;
+    backdrop-filter: blur(10px);
+  }
+  @keyframes toastIn { from{ opacity:0; transform: translateX(20px); } }
+  @keyframes toastOut { to{ opacity:0; transform: translateX(20px); } }
+
+  /* STL placeholder */
+  .stl-placeholder {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #000;
+    color: var(--cyan-dim);
+    font-size: 11px;
+    letter-spacing: 2px;
+  }
+  .stl-placeholder-icon { font-size: 40px; opacity: 0.4; }
+
+  .wc-btn.lock-btn { color: var(--cyan-dim); border-color: var(--cyan-dim); font-size: 10px; }
+  .wc-btn.lock-btn.locked { color: var(--amber); border-color: var(--amber); box-shadow: 0 0 8px rgba(255,170,0,0.5); animation: lockGlow 2s ease-in-out infinite; }
+  @keyframes lockGlow { 0%,100%{box-shadow:0 0 6px rgba(255,170,0,0.4)} 50%{box-shadow:0 0 14px rgba(255,170,0,0.8)} }
+
+  /* Camera pan controls */
+  #cam-pan {
+    position: fixed;
+    top: 60px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    background: rgba(0,10,20,0.88);
+    border: 1px solid var(--border);
+    border-radius: 30px;
+    padding: 5px 14px;
+    backdrop-filter: blur(8px);
+    font-size: 10px;
+    letter-spacing: 1px;
+    color: var(--cyan-dim);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #cam-pan.visible { opacity: 1; pointer-events: auto; }
+  .pan-arrow {
+    width: 30px; height: 30px;
+    border: 1px solid var(--border);
+    background: rgba(0,245,255,0.05);
+    color: var(--cyan);
+    cursor: pointer;
+    border-radius: 6px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .pan-arrow:hover { background: rgba(0,245,255,0.15); border-color: var(--cyan); }
+  .pan-reset {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    background: rgba(0,245,255,0.05);
+    color: var(--cyan-dim);
+    cursor: pointer;
+    border-radius: 6px;
+    font-size: 9px;
+    letter-spacing: 1px;
+    font-family: 'Share Tech Mono', monospace;
+    transition: all 0.15s;
+  }
+  .pan-reset:hover { background: rgba(0,245,255,0.15); color: var(--cyan); }
+  .holo-window::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+    transition: border-color 0.3s;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .holo-window.focused::before {
+    border-color: rgba(0,245,255,0.4);
+    box-shadow: 0 0 20px rgba(0,245,255,0.15);
+  }
+
+  /* Crosshair center */
+  #crosshair {
+    position: fixed;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    pointer-events: none;
+    opacity: 0.3;
+  }
+  #crosshair svg { width: 40px; height: 40px; }
+</style>
+</head>
+<body>
+
+<!-- Loader -->
+<div id="loader">
+  <div style="position:relative;display:flex;align-items:center;justify-content:center;">
+    <div class="loader-ring"></div>
+    <div class="loader-ring2"></div>
+    <div style="position:absolute;font-size:20px;">⬡</div>
+  </div>
+  <div class="loader-text">HOLO·SPACE AR</div>
+  <div class="loader-sub">INICIALIZANDO SISTEMA DE REALIDAD AUMENTADA...</div>
+</div>
+
+<!-- Camera feed -->
+<video id="camera-feed" autoplay muted playsinline></video>
+
+<!-- Camera placeholder -->
+<div id="camera-placeholder">
+  <div class="cam-icon">📷</div>
+  <div class="cam-text">CÁMARA NO ACTIVA</div>
+  <div style="font-size:11px;opacity:0.35;letter-spacing:2px;margin-top:4px;">PRESIONA EL BOTÓN CÁMARA PARA ACTIVAR</div>
+</div>
+
+<!-- AR overlays -->
+<div id="ar-grid"></div>
+<div id="scanlines"></div>
+
+<!-- Crosshair -->
+<div id="crosshair">
+  <svg viewBox="0 0 40 40" fill="none" stroke="#00f5ff" stroke-width="1">
+    <line x1="20" y1="0" x2="20" y2="10"/>
+    <line x1="20" y1="30" x2="20" y2="40"/>
+    <line x1="0" y1="20" x2="10" y2="20"/>
+    <line x1="30" y1="20" x2="40" y2="20"/>
+    <circle cx="20" cy="20" r="4" opacity="0.5"/>
+  </svg>
+</div>
+
+<!-- HUD Corners -->
+<div class="hud-corner tl">
+  <svg viewBox="0 0 60 60" fill="none" stroke="#00f5ff" stroke-width="1.5" opacity="0.6">
+    <polyline points="0,30 0,0 30,0"/>
+  </svg>
+</div>
+<div class="hud-corner tr">
+  <svg viewBox="0 0 60 60" fill="none" stroke="#00f5ff" stroke-width="1.5" opacity="0.6">
+    <polyline points="0,30 0,0 30,0"/>
+  </svg>
+</div>
+<div class="hud-corner bl">
+  <svg viewBox="0 0 60 60" fill="none" stroke="#00f5ff" stroke-width="1.5" opacity="0.6">
+    <polyline points="0,30 0,0 30,0"/>
+  </svg>
+</div>
+<div class="hud-corner br">
+  <svg viewBox="0 0 60 60" fill="none" stroke="#00f5ff" stroke-width="1.5" opacity="0.6">
+    <polyline points="0,30 0,0 30,0"/>
+  </svg>
+</div>
+
+<!-- Top HUD -->
+<div id="hud-top">
+  <div class="hud-title">HOLO·SPACE AR v2.0</div>
+  <div style="display:flex;gap:6px;align-items:center;font-size:10px;color:var(--cyan-dim);">
+    <span id="hud-time"></span>
+    &nbsp;|&nbsp;
+    <span id="win-count">VENTANAS: 0</span>
+  </div>
+  <div class="hud-status">
+    <div class="status-dot"></div>
+    <span id="hud-status-text">SISTEMA EN LÍNEA</span>
+  </div>
+</div>
+
+<!-- Camera pan (for locked windows demo) -->
+<div id="cam-pan">
+  <span style="letter-spacing:2px;color:var(--amber);margin-right:4px;">⚓ ANCLADAS:</span>
+  <span id="locked-count">0</span>
+  <span style="opacity:0.4;margin:0 6px">|</span>
+  <span style="opacity:0.5;font-size:9px;">SIMULAR CÁMARA:</span>
+  <button class="pan-arrow" onmousedown="startPan(-1,0)" onmouseup="stopPan()" ontouchstart="startPan(-1,0)" ontouchend="stopPan()">◀</button>
+  <button class="pan-arrow" onmousedown="startPan(1,0)"  onmouseup="stopPan()" ontouchstart="startPan(1,0)"  ontouchend="stopPan()">▶</button>
+  <button class="pan-arrow" onmousedown="startPan(0,-1)" onmouseup="stopPan()" ontouchstart="startPan(0,-1)" ontouchend="stopPan()">▲</button>
+  <button class="pan-arrow" onmousedown="startPan(0,1)"  onmouseup="stopPan()" ontouchstart="startPan(0,1)"  ontouchend="stopPan()">▼</button>
+  <button class="pan-reset" onclick="resetPan()">↺ RESET</button>
+</div>
+
+<!-- Toast notifications -->
+<div id="toast-container"></div>
+
+<!-- Spawn menu -->
+<div id="spawn-menu">
+  <div class="spawn-title">ABRIR ARCHIVO</div>
+  <div class="spawn-item" onclick="triggerFile('stl')">
+    <span class="spawn-item-icon">🧊</span>
+    <span class="spawn-item-label">MODELO 3D</span>
+    <span class="spawn-item-ext">.STL</span>
+  </div>
+  <div class="spawn-item" onclick="triggerFile('image')">
+    <span class="spawn-item-icon">🖼</span>
+    <span class="spawn-item-label">IMAGEN</span>
+    <span class="spawn-item-ext">.JPG .PNG .WEBP</span>
+  </div>
+  <div class="spawn-item" onclick="triggerFile('video')">
+    <span class="spawn-item-icon">📽</span>
+    <span class="spawn-item-label">VIDEO</span>
+    <span class="spawn-item-ext">.MP4 .WEBM</span>
+  </div>
+  <div class="spawn-item" onclick="triggerFile('html')">
+    <span class="spawn-item-icon">🌐</span>
+    <span class="spawn-item-label">PÁGINA WEB</span>
+    <span class="spawn-item-ext">.HTML</span>
+  </div>
+  <div class="spawn-divider"></div>
+  <div class="spawn-item" onclick="spawnDemoSTL()">
+    <span class="spawn-item-icon">⬡</span>
+    <span class="spawn-item-label">DEMO 3D — CUBO AR</span>
+    <span class="spawn-item-ext">DEMO</span>
+  </div>
+  <div class="spawn-item" onclick="spawnDemoHTML()">
+    <span class="spawn-item-icon">✦</span>
+    <span class="spawn-item-label">DEMO PANEL HTML</span>
+    <span class="spawn-item-ext">DEMO</span>
+  </div>
+</div>
+
+<!-- Hidden file inputs -->
+<input type="file" id="file-stl"   class="file-input" accept=".stl">
+<input type="file" id="file-image" class="file-input" accept="image/*">
+<input type="file" id="file-video" class="file-input" accept="video/*">
+<input type="file" id="file-html"  class="file-input" accept=".html,.htm">
+
+<!-- Bottom toolbar -->
+<div id="toolbar">
+  <button class="tool-btn" id="btn-camera" onclick="toggleCamera()" title="Cámara">
+    📷<span class="tip">CÁMARA AR</span>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" id="btn-add" onclick="toggleSpawnMenu(event)">
+    ✦<span class="tip">NUEVO OBJETO</span>
+  </button>
+  <button class="tool-btn" id="btn-grid" onclick="toggleGrid()">
+    ⊞<span class="tip">CUADRÍCULA AR</span>
+  </button>
+  <button class="tool-btn" id="btn-scan" onclick="toggleScanlines()">
+    ≡<span class="tip">LÍNEAS SCAN</span>
+  </button>
+  <div class="tool-divider"></div>
+  <button class="tool-btn" onclick="cascadeWindows()">
+    ❐<span class="tip">ORDENAR</span>
+  </button>
+  <button class="tool-btn" onclick="closeAllWindows()">
+    ✕<span class="tip">CERRAR TODO</span>
+  </button>
+</div>
+
+<!-- AR tracking points (decorative) -->
+<div id="ar-points"></div>
+
+<script>
+// ─── State ───
+let windows = [];
+let winIdCounter = 0;
+let cameraActive = false;
+let gridActive = true;
+let scanlinesActive = true;
+let activeWin = null;
+
+// ─── Loader ───
+window.addEventListener('load', () => {
+  setTimeout(() => {
+    document.getElementById('loader').classList.add('hidden');
+    spawnARPoints();
+    toast('SISTEMA INICIALIZADO — BIENVENIDO A HOLO·SPACE', 'success');
+  }, 2000);
+});
+
+// ─── Clock ───
+function updateClock() {
+  const now = new Date();
+  document.getElementById('hud-time').textContent =
+    now.toLocaleTimeString('es-CO', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+}
+setInterval(updateClock, 1000); updateClock();
+
+// ─── Toast ───
+function toast(msg, type = 'info') {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.style.borderLeftColor = type === 'success' ? 'var(--green)' : type === 'warn' ? 'var(--amber)' : 'var(--cyan)';
+  t.style.color = type === 'success' ? 'var(--green)' : type === 'warn' ? 'var(--amber)' : 'var(--cyan)';
+  t.textContent = '▶ ' + msg;
+  document.getElementById('toast-container').appendChild(t);
+  setTimeout(() => t.remove(), 3200);
+}
+
+// ─── Camera ───
+async function toggleCamera() {
+  const btn = document.getElementById('btn-camera');
+  const video = document.getElementById('camera-feed');
+  const placeholder = document.getElementById('camera-placeholder');
+  if (!cameraActive) {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width:{ideal:1920}, height:{ideal:1080} } });
+      video.srcObject = stream;
+      video.style.display = 'block';
+      placeholder.style.display = 'none';
+      cameraActive = true;
+      btn.classList.add('active');
+      document.getElementById('hud-status-text').textContent = 'CÁMARA ACTIVA — AR EN LÍNEA';
+      toast('CÁMARA ACTIVADA — REALIDAD AUMENTADA LISTA');
+    } catch(e) {
+      toast('ERROR: NO SE PUDO ACCEDER A LA CÁMARA', 'warn');
+      placeholder.style.display = 'flex';
+    }
+  } else {
+    const tracks = video.srcObject?.getTracks();
+    tracks?.forEach(t => t.stop());
+    video.srcObject = null;
+    video.style.display = 'none';
+    placeholder.style.display = 'flex';
+    cameraActive = false;
+    btn.classList.remove('active');
+    document.getElementById('hud-status-text').textContent = 'CÁMARA DESACTIVADA';
+    toast('CÁMARA DESACTIVADA');
+  }
+}
+
+// ─── Grid / scanlines ───
+function toggleGrid() {
+  const g = document.getElementById('ar-grid');
+  gridActive = !gridActive;
+  g.style.opacity = gridActive ? '0.07' : '0';
+  document.getElementById('btn-grid').classList.toggle('active', gridActive);
+}
+function toggleScanlines() {
+  const s = document.getElementById('scanlines');
+  scanlinesActive = !scanlinesActive;
+  s.style.opacity = scanlinesActive ? '1' : '0';
+  document.getElementById('btn-scan').classList.toggle('active', scanlinesActive);
+}
+
+// ─── AR tracking points ───
+function spawnARPoints() {
+  const container = document.getElementById('ar-points');
+  for (let i = 0; i < 12; i++) {
+    const p = document.createElement('div');
+    p.className = 'ar-point';
+    p.style.left = (5 + Math.random() * 90) + '%';
+    p.style.top = (5 + Math.random() * 85) + '%';
+    p.style.animationDelay = (Math.random() * 3) + 's';
+    p.style.animationDuration = (2 + Math.random() * 4) + 's';
+    container.appendChild(p);
+  }
+}
+
+// ─── Spawn menu ───
+function toggleSpawnMenu(e) {
+  e.stopPropagation();
+  const m = document.getElementById('spawn-menu');
+  const r = document.getElementById('btn-add').getBoundingClientRect();
+  if (m.classList.contains('visible')) { m.classList.remove('visible'); return; }
+  m.style.left = (r.left - 60) + 'px';
+  m.style.bottom = (window.innerHeight - r.top + 12) + 'px';
+  m.classList.add('visible');
+}
+document.addEventListener('click', () => document.getElementById('spawn-menu').classList.remove('visible'));
+
+// ─── File triggers ───
+function triggerFile(type) {
+  document.getElementById('spawn-menu').classList.remove('visible');
+  document.getElementById('file-' + type).click();
+}
+
+document.getElementById('file-stl').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  openSTLWindow(f);
+  e.target.value = '';
+});
+document.getElementById('file-image').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  openImageWindow(f);
+  e.target.value = '';
+});
+document.getElementById('file-video').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  openVideoWindow(f);
+  e.target.value = '';
+});
+document.getElementById('file-html').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  openHTMLWindow(f);
+  e.target.value = '';
+});
+
+// ─── Window management ───
+function updateWinCount() {
+  document.getElementById('win-count').textContent = 'VENTANAS: ' + windows.length;
+}
+
+function createWindow(opts) {
+  const { title, icon, width, height, content, onControls } = opts;
+  const id = ++winIdCounter;
+  const x = 80 + (windows.length % 5) * 40;
+  const y = 70 + (windows.length % 4) * 35;
+
+  const win = document.createElement('div');
+  win.className = 'holo-window';
+  win.id = 'win-' + id;
+  win.style.left = x + 'px';
+  win.style.top = y + 'px';
+  win.style.width = (width || 420) + 'px';
+  win.style.height = (height || 340) + 'px';
+
+  // Title bar
+  const tb = document.createElement('div');
+  tb.className = 'win-titlebar';
+  tb.innerHTML = `
+    <span class="win-icon">${icon}</span>
+    <span class="win-title">${title}</span>
+    <div class="win-controls">
+      <button class="wc-btn lock-btn" id="lockbtn-${id}" onclick="toggleWindowLock(${id})" title="Anclar ventana">⚓</button>
+      <button class="wc-btn" onclick="minimizeWindow(${id})" title="Min">_</button>
+      <button class="wc-btn close" onclick="closeWindow(${id})" title="Cerrar">✕</button>
+    </div>`;
+  win.appendChild(tb);
+
+  // Content area
+  const contentEl = document.createElement('div');
+  contentEl.className = 'win-content';
+  contentEl.id = 'wincontent-' + id;
+  win.appendChild(contentEl);
+
+  // Controls bar
+  const ctrlBar = document.createElement('div');
+  ctrlBar.className = 'win-controls-bar';
+  ctrlBar.innerHTML = `
+    <span class="ctrl-label">OPACIDAD</span>
+    <input type="range" class="ctrl-slider" min="10" max="100" value="100"
+      oninput="setWinOpacity(${id}, this.value)">
+    <span class="ctrl-label">ESCALA</span>
+    <input type="range" class="ctrl-slider" min="50" max="200" value="100"
+      oninput="setWinScale(${id}, this.value)">
+    <span class="ctrl-label">ROTAR</span>
+    <input type="range" class="ctrl-slider" min="-30" max="30" value="0"
+      oninput="setWinRotate(${id}, this.value)">
+    <span class="ctrl-label">INCL·X</span>
+    <input type="range" class="ctrl-slider" min="-45" max="45" value="0"
+      oninput="setWinTiltX(${id}, this.value)" title="Inclinación vertical (perspectiva)">
+    <span class="ctrl-label">INCL·Y</span>
+    <input type="range" class="ctrl-slider" min="-45" max="45" value="0"
+      oninput="setWinTiltY(${id}, this.value)" title="Inclinación horizontal (perspectiva)">
+  `;
+  if (onControls) {
+    const extra = document.createElement('div');
+    extra.style.display = 'contents';
+    onControls(extra, id);
+    ctrlBar.appendChild(extra);
+  }
+  win.appendChild(ctrlBar);
+
+  // Resize handle
+  const rh = document.createElement('div');
+  rh.className = 'win-resize';
+  rh.textContent = '⊿';
+  win.appendChild(rh);
+
+  document.body.appendChild(win);
+  windows.push({ id, el: win });
+  updateWinCount();
+
+  // Fill content
+  content(contentEl, id);
+
+  // Drag
+  makeDraggable(win, tb);
+  // Resize
+  makeResizable(win, rh);
+  // Focus
+  win.addEventListener('mousedown', () => focusWindow(win));
+  focusWindow(win);
+
+  win.style.animation = 'none';
+  win.style.opacity = '0';
+  win.style.transform = 'scale(0.85)';
+  requestAnimationFrame(() => {
+    win.style.transition = 'opacity 0.25s, transform 0.25s';
+    win.style.opacity = '1';
+    win.style.transform = 'scale(1)';
+  });
+
+  toast(`VENTANA ABIERTA: ${title}`);
+  return { el: win, contentEl, id };
+}
+
+function focusWindow(win) {
+  document.querySelectorAll('.holo-window').forEach(w => w.classList.remove('focused'));
+  win.classList.add('focused');
+}
+
+function closeWindow(id) {
+  const win = document.getElementById('win-' + id);
+  if (!win) return;
+  win.style.transition = 'opacity 0.2s, transform 0.2s';
+  win.style.opacity = '0';
+  win.style.transform = 'scale(0.85)';
+  setTimeout(() => {
+    win.remove();
+    windows = windows.filter(w => w.id !== id);
+    updateWinCount();
+  }, 220);
+}
+
+function minimizeWindow(id) {
+  const win = document.getElementById('win-' + id);
+  if (!win) return;
+  const isMin = win.dataset.minimized === '1';
+  if (isMin) {
+    win.style.height = win.dataset.prevH;
+    win.dataset.minimized = '0';
+  } else {
+    win.dataset.prevH = win.style.height;
+    win.style.height = '42px';
+    win.dataset.minimized = '1';
+  }
+}
+
+function setWinOpacity(id, val) {
+  document.getElementById('win-' + id).style.opacity = val / 100;
+}
+function applyWinTransform(w) {
+  const sc  = parseFloat(w.dataset.scale    || '100') / 100;
+  const rot = parseFloat(w.dataset.rotation || '0');
+  const tx  = parseFloat(w.dataset.tiltX    || '0');
+  const ty  = parseFloat(w.dataset.tiltY    || '0');
+  w.style.transform = `scale(${sc}) rotate(${rot}deg) perspective(900px) rotateX(${tx}deg) rotateY(${ty}deg)`;
+}
+function setWinScale(id, val) {
+  const w = document.getElementById('win-' + id);
+  w.dataset.scale = val;
+  applyWinTransform(w);
+}
+function setWinRotate(id, val) {
+  const w = document.getElementById('win-' + id);
+  w.dataset.rotation = val;
+  applyWinTransform(w);
+}
+function setWinTiltX(id, val) {
+  const w = document.getElementById('win-' + id);
+  w.dataset.tiltX = val;
+  applyWinTransform(w);
+}
+function setWinTiltY(id, val) {
+  const w = document.getElementById('win-' + id);
+  w.dataset.tiltY = val;
+  applyWinTransform(w);
+}
+
+function cascadeWindows() {
+  windows.forEach((w, i) => {
+    w.el.style.left = (80 + i * 45) + 'px';
+    w.el.style.top = (70 + i * 35) + 'px';
+  });
+  toast('VENTANAS ORDENADAS');
+}
+
+function closeAllWindows() {
+  [...windows].forEach(w => closeWindow(w.id));
+  toast('TODAS LAS VENTANAS CERRADAS', 'warn');
+}
+
+// ─── Window Lock (Anchor) ───
+let lockedWindows = new Set();  // ids of locked windows
+let cameraOffset = { x: 0, y: 0 };  // simulated camera pan
+let panInterval = null;
+
+function toggleWindowLock(id) {
+  const btn = document.getElementById('lockbtn-' + id);
+  const win = document.getElementById('win-' + id);
+  if (lockedWindows.has(id)) {
+    lockedWindows.delete(id);
+    btn.classList.remove('locked');
+    btn.title = 'Anclar ventana';
+    // Remove stored anchor position
+    delete win.dataset.anchorX;
+    delete win.dataset.anchorY;
+    toast('VENTANA DESANCLADA — LIBRE', 'info');
+  } else {
+    lockedWindows.add(id);
+    btn.classList.add('locked');
+    btn.title = 'Ventana anclada — clic para liberar';
+    // Store current position relative to camera offset as anchor
+    win.dataset.anchorX = parseFloat(win.style.left) - cameraOffset.x;
+    win.dataset.anchorY = parseFloat(win.style.top) - cameraOffset.y;
+    // Make titlebar not draggable while locked (visual cue)
+    toast('VENTANA ANCLADA ⚓ — NO SE MOVERÁ CON LA CÁMARA', 'warn');
+  }
+  updateLockedCount();
+  // Show/hide pan controls based on whether any window is locked
+  document.getElementById('cam-pan').classList.toggle('visible', lockedWindows.size > 0);
+}
+
+function updateLockedCount() {
+  document.getElementById('locked-count').textContent = lockedWindows.size;
+}
+
+// Override drag so locked windows can't be moved
+const _origMakeDraggable = makeDraggable;
+
+function makeDraggable(win, handle) {
+  let ox, oy, dragging = false;
+  handle.addEventListener('mousedown', e => {
+    if (e.button !== 0) return;
+    // Get id from win element
+    const wid = parseInt(win.id.replace('win-', ''));
+    if (lockedWindows.has(wid)) {
+      toast('⚓ VENTANA ANCLADA — DESANCLA PRIMERO', 'warn');
+      return;
+    }
+    e.preventDefault();
+    dragging = true;
+    ox = e.clientX - win.offsetLeft;
+    oy = e.clientY - win.offsetTop;
+    focusWindow(win);
+  });
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    let nx = e.clientX - ox;
+    let ny = e.clientY - oy;
+    nx = Math.max(0, Math.min(nx, window.innerWidth - win.offsetWidth));
+    ny = Math.max(0, Math.min(ny, window.innerHeight - win.offsetHeight));
+    win.style.left = nx + 'px';
+    win.style.top = ny + 'px';
+    // Update anchor if this window is locked (shouldn't happen but safety)
+    const wid = parseInt(win.id.replace('win-', ''));
+    if (lockedWindows.has(wid)) {
+      win.dataset.anchorX = nx - cameraOffset.x;
+      win.dataset.anchorY = ny - cameraOffset.y;
+    }
+  });
+  document.addEventListener('mouseup', () => { dragging = false; });
+
+  handle.addEventListener('touchstart', e => {
+    const wid = parseInt(win.id.replace('win-', ''));
+    if (lockedWindows.has(wid)) return;
+    const t = e.touches[0];
+    dragging = true;
+    ox = t.clientX - win.offsetLeft;
+    oy = t.clientY - win.offsetTop;
+    focusWindow(win);
+  }, {passive:true});
+  document.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    const t = e.touches[0];
+    win.style.left = Math.max(0, t.clientX - ox) + 'px';
+    win.style.top = Math.max(0, t.clientY - oy) + 'px';
+  }, {passive:true});
+  document.addEventListener('touchend', () => { dragging = false; });
+}
+
+// ─── Camera Pan Simulation ───
+function startPan(dx, dy) {
+  stopPan();
+  const SPEED = 4;
+  panInterval = setInterval(() => {
+    cameraOffset.x += dx * SPEED;
+    cameraOffset.y += dy * SPEED;
+    // Move all NON-locked windows with the camera
+    windows.forEach(w => {
+      const wid = w.id;
+      if (!lockedWindows.has(wid)) {
+        const el = w.el;
+        const cx = parseFloat(el.style.left) + dx * SPEED;
+        const cy = parseFloat(el.style.top) + dy * SPEED;
+        el.style.left = cx + 'px';
+        el.style.top = cy + 'px';
+      }
+      // Locked windows stay at their anchor (do nothing — they don't move)
+    });
+    // Also move AR tracking points and grid to simulate parallax
+    document.getElementById('ar-grid').style.backgroundPositionX = cameraOffset.x + 'px';
+    document.getElementById('ar-grid').style.backgroundPositionY = cameraOffset.y + 'px';
+  }, 16);
+}
+
+function stopPan() {
+  if (panInterval) { clearInterval(panInterval); panInterval = null; }
+}
+
+function resetPan() {
+  stopPan();
+  const diffX = -cameraOffset.x;
+  const diffY = -cameraOffset.y;
+  // Reset all non-locked windows back by offset
+  windows.forEach(w => {
+    if (!lockedWindows.has(w.id)) {
+      const el = w.el;
+      el.style.left = (parseFloat(el.style.left) + diffX) + 'px';
+      el.style.top  = (parseFloat(el.style.top)  + diffY) + 'px';
+    }
+  });
+  cameraOffset.x = 0;
+  cameraOffset.y = 0;
+  document.getElementById('ar-grid').style.backgroundPositionX = '0px';
+  document.getElementById('ar-grid').style.backgroundPositionY = '0px';
+  toast('CÁMARA RESETEADA A POSICIÓN ORIGINAL');
+}
+
+// ─── Resize ───
+function makeResizable(win, handle) {
+  let resizing = false, sx, sy, sw, sh;
+  handle.addEventListener('mousedown', e => {
+    e.preventDefault(); e.stopPropagation();
+    resizing = true;
+    sx = e.clientX; sy = e.clientY;
+    sw = win.offsetWidth; sh = win.offsetHeight;
+  });
+  document.addEventListener('mousemove', e => {
+    if (!resizing) return;
+    const nw = Math.max(280, sw + (e.clientX - sx));
+    const nh = Math.max(200, sh + (e.clientY - sy));
+    win.style.width = nw + 'px';
+    win.style.height = nh + 'px';
+  });
+  document.addEventListener('mouseup', () => { resizing = false; });
+}
+
+// ─── STL Viewer ───
+function openSTLWindow(file) {
+  const url = URL.createObjectURL(file);
+  createWindow({
+    title: file.name.toUpperCase(),
+    icon: '🧊',
+    width: 440,
+    height: 380,
+    content: (el, id) => {
+      el.style.background = '#000';
+      const canvas = document.createElement('canvas');
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      el.appendChild(canvas);
+      setTimeout(() => initSTLViewer(canvas, url, file.name), 50);
+    },
+    onControls: (el, id) => {
+      const wfBtn = document.createElement('button');
+      wfBtn.className = 'ctrl-btn';
+      wfBtn.textContent = 'WIRE';
+      wfBtn.onclick = () => toggleWireframe(id);
+      el.appendChild(wfBtn);
+      const autoBtn = document.createElement('button');
+      autoBtn.className = 'ctrl-btn';
+      autoBtn.textContent = '⟳ AUTO';
+      autoBtn.onclick = () => toggleAutoRotate(id);
+      el.appendChild(autoBtn);
+    }
+  });
+}
+
+const stlViewers = {};
+
+function initSTLViewer(canvas, url, filename) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
+  camera.position.set(0, 0, 3);
+
+  scene.add(new THREE.AmbientLight(0x00f5ff, 0.4));
+  const dir = new THREE.DirectionalLight(0x00ffaa, 1);
+  dir.position.set(1, 2, 3);
+  scene.add(dir);
+  const dir2 = new THREE.DirectionalLight(0xff00aa, 0.4);
+  dir2.position.set(-2, -1, -1);
+  scene.add(dir2);
+
+  // Grid helper
+  const grid = new THREE.GridHelper(4, 20, 0x00f5ff, 0x002830);
+  grid.position.y = -1.2;
+  scene.add(grid);
+
+  let mesh, wireframe, autoRotate = true, isWire = false;
+  let isDragging = false, prevMouse = {x:0,y:0}, rotX = 0, rotY = 0;
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+
+  const ro = new ResizeObserver(resize);
+  ro.observe(canvas);
+
+  // Load STL
+  fetch(url)
+    .then(r => r.arrayBuffer())
+    .then(buf => {
+      const geo = parseSTL(buf);
+      geo.computeVertexNormals();
+      geo.center();
+      geo.computeBoundingSphere();
+      const s = geo.boundingSphere.radius;
+      camera.position.set(0, 0, s * 2.5);
+
+      const mat = new THREE.MeshPhongMaterial({
+        color: 0x00ccdd,
+        emissive: 0x003344,
+        shininess: 80,
+        transparent: true,
+        opacity: 0.92,
+      });
+      mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+
+      const wireMat = new THREE.MeshBasicMaterial({ color: 0x00f5ff, wireframe: true, transparent: true, opacity: 0.25 });
+      wireframe = new THREE.Mesh(geo, wireMat);
+      scene.add(wireframe);
+    })
+    .catch(() => {
+      toast('NO SE PUDO CARGAR EL STL', 'warn');
+    });
+
+  // Mouse orbit
+  canvas.addEventListener('mousedown', e => { isDragging = true; prevMouse = {x:e.clientX,y:e.clientY}; });
+  canvas.addEventListener('mouseup', () => { isDragging = false; });
+  canvas.addEventListener('mousemove', e => {
+    if (!isDragging || !mesh) return;
+    const dx = e.clientX - prevMouse.x;
+    const dy = e.clientY - prevMouse.y;
+    rotY += dx * 0.01;
+    rotX += dy * 0.01;
+    prevMouse = {x:e.clientX,y:e.clientY};
+    autoRotate = false;
+  });
+  canvas.addEventListener('wheel', e => {
+    camera.position.z = Math.max(0.5, camera.position.z + e.deltaY * 0.01);
+  });
+
+  // Touch orbit
+  let lastTouch = null;
+  canvas.addEventListener('touchstart', e => { lastTouch = e.touches[0]; }, {passive:true});
+  canvas.addEventListener('touchmove', e => {
+    if (!lastTouch || !mesh) return;
+    const t = e.touches[0];
+    const dx = t.clientX - lastTouch.clientX;
+    const dy = t.clientY - lastTouch.clientY;
+    rotY += dx * 0.012;
+    rotX += dy * 0.012;
+    lastTouch = t;
+  }, {passive:true});
+
+  const viewerId = winIdCounter;
+  stlViewers[viewerId] = { autoRotate: true, isWire: false, mesh, wireframe };
+
+  function animate() {
+    const v = stlViewers[viewerId];
+    if (!v) return;
+    requestAnimationFrame(animate);
+    if (v.mesh) {
+      if (v.autoRotate) { v.mesh.rotation.y += 0.008; v.wireframe.rotation.y += 0.008; }
+      else { v.mesh.rotation.x = rotX; v.mesh.rotation.y = rotY; v.wireframe.rotation.x = rotX; v.wireframe.rotation.y = rotY; }
+    }
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  // Store refs
+  if (stlViewers[viewerId]) {
+    stlViewers[viewerId].mesh = null;
+  }
+  stlViewers[viewerId] = { autoRotate: true, isWire: false };
+  setTimeout(() => {
+    if (mesh) stlViewers[viewerId].mesh = mesh;
+    if (wireframe) stlViewers[viewerId].wireframe = wireframe;
+  }, 800);
+}
+
+function toggleWireframe(id) {
+  const v = stlViewers[id];
+  if (!v || !v.mesh) return;
+  v.isWire = !v.isWire;
+  v.mesh.material.wireframe = v.isWire;
+  v.wireframe.visible = !v.isWire;
+}
+function toggleAutoRotate(id) {
+  const v = stlViewers[id];
+  if (!v) return;
+  v.autoRotate = !v.autoRotate;
+  toast(v.autoRotate ? 'ROTACIÓN AUTOMÁTICA ON' : 'ROTACIÓN AUTOMÁTICA OFF');
+}
+
+// ─── Simple STL parser ───
+function parseSTL(buffer) {
+  const geo = new THREE.BufferGeometry();
+  const view = new DataView(buffer);
+  const numFaces = view.getUint32(80, true);
+  const verts = new Float32Array(numFaces * 9);
+  const norms = new Float32Array(numFaces * 9);
+  let offset = 84;
+  for (let i = 0; i < numFaces; i++) {
+    const nx = view.getFloat32(offset, true); offset += 4;
+    const ny = view.getFloat32(offset, true); offset += 4;
+    const nz = view.getFloat32(offset, true); offset += 4;
+    for (let v = 0; v < 3; v++) {
+      verts[i*9 + v*3]     = view.getFloat32(offset, true); offset += 4;
+      verts[i*9 + v*3 + 1] = view.getFloat32(offset, true); offset += 4;
+      verts[i*9 + v*3 + 2] = view.getFloat32(offset, true); offset += 4;
+      norms[i*9 + v*3] = nx; norms[i*9 + v*3+1] = ny; norms[i*9 + v*3+2] = nz;
+    }
+    offset += 2;
+  }
+  geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(norms, 3));
+  return geo;
+}
+
+// ─── Image Window ───
+function openImageWindow(file) {
+  const url = URL.createObjectURL(file);
+  createWindow({
+    title: file.name.toUpperCase(),
+    icon: '🖼',
+    width: 440,
+    height: 360,
+    content: (el) => {
+      const img = document.createElement('img');
+      img.src = url;
+      img.style.width = '100%';
+      img.style.height = '100%';
+      img.style.objectFit = 'contain';
+      img.style.background = '#000';
+      el.appendChild(img);
+    },
+    onControls: (el, id) => {
+      const fitBtn = document.createElement('button');
+      fitBtn.className = 'ctrl-btn';
+      fitBtn.textContent = '⊞ FIT';
+      fitBtn.onclick = () => {
+        const img = document.querySelector('#wincontent-' + id + ' img');
+        if (img) img.style.objectFit = img.style.objectFit === 'cover' ? 'contain' : 'cover';
+      };
+      el.appendChild(fitBtn);
+    }
+  });
+}
+
+// ─── Video Window ───
+function openVideoWindow(file) {
+  const url = URL.createObjectURL(file);
+  createWindow({
+    title: file.name.toUpperCase(),
+    icon: '📽',
+    width: 480,
+    height: 360,
+    content: (el) => {
+      const vid = document.createElement('video');
+      vid.src = url;
+      vid.controls = true;
+      vid.style.width = '100%';
+      vid.style.height = '100%';
+      vid.style.objectFit = 'contain';
+      vid.style.background = '#000';
+      vid.style.display = 'block';
+      el.appendChild(vid);
+    },
+    onControls: (el, id) => {
+      const playBtn = document.createElement('button');
+      playBtn.className = 'ctrl-btn';
+      playBtn.textContent = '▶ PLAY';
+      playBtn.onclick = () => {
+        const vid = document.querySelector('#wincontent-' + id + ' video');
+        if (vid) { vid.paused ? vid.play() : vid.pause(); }
+      };
+      el.appendChild(playBtn);
+      const muteBtn = document.createElement('button');
+      muteBtn.className = 'ctrl-btn';
+      muteBtn.textContent = '🔇 MUTE';
+      muteBtn.onclick = () => {
+        const vid = document.querySelector('#wincontent-' + id + ' video');
+        if (vid) { vid.muted = !vid.muted; muteBtn.textContent = vid.muted ? '🔇 MUTE' : '🔊 SOUND'; }
+      };
+      el.appendChild(muteBtn);
+    }
+  });
+}
+
+// ─── HTML Window ───
+function openHTMLWindow(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    createWindow({
+      title: file.name.toUpperCase(),
+      icon: '🌐',
+      width: 520,
+      height: 400,
+      content: (el) => {
+        const iframe = document.createElement('iframe');
+        iframe.srcdoc = e.target.result;
+        iframe.sandbox = 'allow-scripts allow-same-origin allow-forms';
+        iframe.style.width = '100%';
+        iframe.style.height = '100%';
+        iframe.style.border = 'none';
+        iframe.style.background = '#fff';
+        el.appendChild(iframe);
+      },
+      onControls: (el, id) => {
+        const reloadBtn = document.createElement('button');
+        reloadBtn.className = 'ctrl-btn';
+        reloadBtn.textContent = '↺ RELOAD';
+        reloadBtn.onclick = () => {
+          const iframe = document.querySelector('#wincontent-' + id + ' iframe');
+          if (iframe) { const s = iframe.srcdoc; iframe.srcdoc = ''; setTimeout(() => { iframe.srcdoc = s; }, 50); }
+        };
+        el.appendChild(reloadBtn);
+      }
+    });
+  };
+  reader.readAsText(file);
+}
+
+// ─── Demo STL ───
+function spawnDemoSTL() {
+  document.getElementById('spawn-menu').classList.remove('visible');
+  createWindow({
+    title: 'DEMO — CUBO AR 3D',
+    icon: '⬡',
+    width: 400,
+    height: 360,
+    content: (el, id) => {
+      el.style.background = '#000';
+      const canvas = document.createElement('canvas');
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      el.appendChild(canvas);
+      setTimeout(() => initDemoCube(canvas, id), 50);
+    },
+    onControls: (el, id) => {
+      const colorBtn = document.createElement('button');
+      colorBtn.className = 'ctrl-btn';
+      colorBtn.textContent = '⬡ COLOR';
+      colorBtn.onclick = () => cycleCubeColor(id);
+      el.appendChild(colorBtn);
+      const wireBtn = document.createElement('button');
+      wireBtn.className = 'ctrl-btn';
+      wireBtn.textContent = 'WIRE';
+      wireBtn.onclick = () => toggleWireframe(id);
+      el.appendChild(wireBtn);
+      const autoBtn = document.createElement('button');
+      autoBtn.className = 'ctrl-btn';
+      autoBtn.textContent = '⟳ AUTO';
+      autoBtn.onclick = () => toggleAutoRotate(id);
+      el.appendChild(autoBtn);
+    }
+  });
+}
+
+const cubeColors = [0x00ccdd, 0x00ff88, 0xff00aa, 0xffaa00, 0x8844ff];
+let cubeColorIdx = 0;
+function cycleCubeColor(id) {
+  cubeColorIdx = (cubeColorIdx + 1) % cubeColors.length;
+  const v = stlViewers[id];
+  if (v && v.mesh) v.mesh.material.color.setHex(cubeColors[cubeColorIdx]);
+}
+
+function initDemoCube(canvas, viewerId) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(window.devicePixelRatio);
+  renderer.setClearColor(0x000000, 0);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100);
+  camera.position.set(0, 0, 4);
+
+  scene.add(new THREE.AmbientLight(0x00f5ff, 0.5));
+  const d1 = new THREE.DirectionalLight(0x00ffaa, 1.2);
+  d1.position.set(2, 3, 4); scene.add(d1);
+  const d2 = new THREE.DirectionalLight(0xff0088, 0.4);
+  d2.position.set(-2, -1, -2); scene.add(d2);
+
+  const geo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+  const mat = new THREE.MeshPhongMaterial({ color: 0x00ccdd, emissive: 0x003344, shininess: 100, transparent: true, opacity: 0.9 });
+  const mesh = new THREE.Mesh(geo, mat);
+  scene.add(mesh);
+
+  const edgesGeo = new THREE.EdgesGeometry(geo);
+  const edgesMat = new THREE.LineBasicMaterial({ color: 0x00f5ff });
+  const edges = new THREE.LineSegments(edgesGeo, edgesMat);
+  mesh.add(edges);
+
+  const wireMat = new THREE.MeshBasicMaterial({ color: 0x00f5ff, wireframe: true, transparent: true, opacity: 0.15 });
+  const wf = new THREE.Mesh(geo, wireMat);
+  scene.add(wf);
+
+  const grid = new THREE.GridHelper(4, 16, 0x00f5ff, 0x002830);
+  grid.position.y = -1.2;
+  scene.add(grid);
+
+  stlViewers[viewerId] = { autoRotate: true, isWire: false, mesh, wireframe: wf };
+
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  resize();
+  new ResizeObserver(resize).observe(canvas);
+
+  let isDragging = false, prev = {x:0,y:0}, rx=0, ry=0;
+  canvas.addEventListener('mousedown', e => { isDragging=true; prev={x:e.clientX,y:e.clientY}; });
+  canvas.addEventListener('mouseup', () => isDragging=false);
+  canvas.addEventListener('mousemove', e => {
+    if (!isDragging) return;
+    ry += (e.clientX-prev.x)*0.01;
+    rx += (e.clientY-prev.y)*0.01;
+    prev={x:e.clientX,y:e.clientY};
+    stlViewers[viewerId].autoRotate = false;
+  });
+  canvas.addEventListener('wheel', e => { camera.position.z = Math.max(1.5, camera.position.z + e.deltaY*0.005); });
+
+  function animate() {
+    const v = stlViewers[viewerId]; if (!v) return;
+    requestAnimationFrame(animate);
+    if (v.autoRotate) {
+      v.mesh.rotation.y += 0.01; v.mesh.rotation.x += 0.005;
+      v.wireframe.rotation.y += 0.01; v.wireframe.rotation.x += 0.005;
+    } else {
+      v.mesh.rotation.x = rx; v.mesh.rotation.y = ry;
+      v.wireframe.rotation.x = rx; v.wireframe.rotation.y = ry;
+    }
+    renderer.render(scene, camera);
+  }
+  animate();
+}
+
+// ─── Demo HTML ───
+function spawnDemoHTML() {
+  document.getElementById('spawn-menu').classList.remove('visible');
+  const htmlContent = `<!DOCTYPE html>
+<html>
+<head>
+<style>
+body{margin:0;background:#020b14;color:#00f5ff;font-family:'Courier New',monospace;padding:20px;overflow:auto;}
+h2{font-size:14px;letter-spacing:4px;border-bottom:1px solid rgba(0,245,255,0.3);padding-bottom:8px;margin-bottom:16px;}
+.stat{display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(0,245,255,0.1);font-size:12px;}
+.val{color:#00ff88;}
+.bar{height:4px;background:rgba(0,245,255,0.1);border-radius:2px;margin:4px 0;}
+.bar-fill{height:100%;background:linear-gradient(90deg,#00f5ff,#00ff88);border-radius:2px;animation:grow 1s ease;}
+@keyframes grow{from{width:0}}
+</style>
+</head>
+<body>
+<h2>⬡ PANEL DE DATOS AR</h2>
+<div class="stat"><span>TEMPERATURA</span><span class="val">24.7°C</span></div>
+<div class="bar"><div class="bar-fill" style="width:65%"></div></div>
+<div class="stat"><span>HUMEDAD</span><span class="val">58%</span></div>
+<div class="bar"><div class="bar-fill" style="width:58%"></div></div>
+<div class="stat"><span>SEÑAL AR</span><span class="val">ÓPTIMA</span></div>
+<div class="bar"><div class="bar-fill" style="width:92%"></div></div>
+<div class="stat"><span>OBJETOS DETECTADOS</span><span class="val">7</span></div>
+<div class="stat"><span>LATENCIA</span><span class="val">12ms</span></div>
+<div class="stat"><span>FPS</span><span class="val">60</span></div>
+<div style="margin-top:16px;font-size:10px;letter-spacing:2px;opacity:0.4;">HOLO·SPACE AR — PANEL DE DIAGNÓSTICO</div>
+</body></html>`;
+
+  createWindow({
+    title: 'DEMO — PANEL DE DATOS',
+    icon: '🌐',
+    width: 320,
+    height: 380,
+    content: (el) => {
+      const iframe = document.createElement('iframe');
+      iframe.srcdoc = htmlContent;
+      iframe.sandbox = 'allow-scripts';
+      iframe.style.width = '100%';
+      iframe.style.height = '100%';
+      iframe.style.border = 'none';
+      el.appendChild(iframe);
+    }
+  });
+}
+</script>
+</body>
+</html>
